@@ -81,23 +81,29 @@ const baseMaps = {
 // Add the layer control menu to the map
 L.control.layers(baseMaps).addTo(map);
 
+// Leaflet adds a marker's vertical pixel position to its z-index offset, so
+// each rank needs a gap larger than the overlap between two markers
+const Z_INDEX_STEP = 1000;
+const Z_INDEX_MATCH = 10000000;
+
 function applyFilters() {
     const isFiltering = selectedVisitors.size > 0;
     const selectedArray = Array.from(selectedVisitors);
-    allMarkers.forEach((marker, index) => {
-        if (!isFiltering) {
-            marker.setOpacity(1.0);
-            // Default layering: chronological (newest on top)
-            // Using index ensures newer items (later in allMarkers) are on top
-            marker.setZIndexOffset(index);
-        } else {
-            const hasMatch = selectedArray.every(v => marker.visitors.includes(v));
-            marker.setOpacity(hasMatch ? 1.0 : 0.2);
-            
-            // If it matches, put it in a much higher "layer" (100,000 boost)
-            // Non-matches stay at their base chronological z-index
-            marker.setZIndexOffset(hasMatch ? 100000 + index : index);
-        }
+
+    // Newest on top, counting only the entries the filter shows. For equal
+    // dates, the location with more visitors goes on top.
+    const ranked = allMarkers
+        .map(marker => ({ marker, latest: getLatestTimestamp(marker.location) }))
+        .sort((a, b) => a.latest - b.latest || a.marker.visitors.length - b.marker.visitors.length);
+
+    ranked.forEach(({ marker }, index) => {
+        // With no filter, every marker matches
+        const hasMatch = selectedArray.every(v => marker.visitors.includes(v));
+        marker.setOpacity(hasMatch ? 1.0 : 0.2);
+        // While filtering, keep matches above everything else
+        marker.setZIndexOffset(index * Z_INDEX_STEP + (isFiltering && hasMatch ? Z_INDEX_MATCH : 0));
+
+        if (marker.isPopupOpen()) marker.getPopup().update();
     });
 }
 
@@ -249,11 +255,20 @@ function formatDateForDisplay(dateStr) {
     return year;
 }
 
-// Helper to format the list of entries (lived or visited)
+// Entries that include anyone selected in the filter, or all of them without one
+function getShownEntries(entries) {
+    if (!Array.isArray(entries)) return [];
+    if (selectedVisitors.size === 0) return entries;
+    return entries.filter(e => e.visitors?.some(v => selectedVisitors.has(v)));
+}
+
+// Helper to format the list of entries (lived or visited), oldest first
 function formatEntries(entries, label) {
-    if (!entries || !Array.isArray(entries) || entries.length === 0) return '';
-    
-    const entryLines = entries.map(e => {
+    const sorted = [...getShownEntries(entries)].sort((a, b) =>
+        parseToTimestamp(a.start || a.date) - parseToTimestamp(b.start || b.date)
+        || getEndTimestamp(a) - getEndTimestamp(b));
+
+    const entryLines = sorted.map(e => {
         let dateText = formatDateForDisplay(e.date) || '';
         if (e.start && e.end) {
             dateText = `${formatDateForDisplay(e.start)} - ${formatDateForDisplay(e.end)}`;
@@ -276,9 +291,23 @@ function formatEntries(entries, label) {
     </div>`;
 }
 
+// Build the popup when it opens, so it follows the current filter
+function formatPopup(location) {
+    const entriesHtml = formatEntries(location.lived, 'Lived') + formatEntries(location.visits, 'Visits');
+    return `
+        <div class="custom-popup-content">
+            <b class="popup-title">${location.name}</b>
+            ${entriesHtml || '<div class="entry-line">Nothing for the selected people</div>'}
+        </div>
+    `;
+}
+
+// One value for "now", so entries that are still going compare as equal
+const NOW = Date.now();
+
 // Helper to parse standardized YYYY[-MM[-DD]] dates for sorting
 function parseToTimestamp(dateStr) {
-    if (!dateStr || dateStr.toLowerCase() === 'present') return Date.now();
+    if (!dateStr || dateStr.toLowerCase() === 'present') return NOW;
     
     const parts = dateStr.split('-');
     const year = parseInt(parts[0], 10);
@@ -289,20 +318,15 @@ function parseToTimestamp(dateStr) {
     return d.getTime();
 }
 
-// Get the latest activity timestamp for a location
+// When an entry ended; a start with no end is still going
+function getEndTimestamp(entry) {
+    return parseToTimestamp(entry.end || entry.date);
+}
+
+// Get the latest activity timestamp for a location, within the current filter
 function getLatestTimestamp(location) {
-    const dates = [];
-    if (location.lived) {
-        location.lived.forEach(l => {
-            dates.push(parseToTimestamp(l.end || l.start || l.date));
-        });
-    }
-    if (location.visits) {
-        location.visits.forEach(v => {
-            dates.push(parseToTimestamp(v.end || v.date || v.start));
-        });
-    }
-    return dates.length > 0 ? Math.max(...dates) : 0;
+    const entries = [...getShownEntries(location.lived), ...getShownEntries(location.visits)];
+    return Math.max(0, ...entries.map(getEndTimestamp));
 }
 
 // Get unique visitors for a location
@@ -323,19 +347,6 @@ fetch('people.json')
     })
     .then(response => response.json())
     .then(data => {
-        // Sort by visitor count (ASC) then by latest timestamp (ASC)
-        // This ensures markers with more people and more recent dates are processed later 
-        // and thus receive a higher z-index offset in applyFilters.
-        data.sort((a, b) => {
-            const visitorsA = getUniqueVisitors(a);
-            const visitorsB = getUniqueVisitors(b);
-            
-            if (visitorsA.length !== visitorsB.length) {
-                return visitorsA.length - visitorsB.length;
-            }
-            return getLatestTimestamp(a) - getLatestTimestamp(b);
-        });
-
         data.forEach(location => {
             const livedEntries = location.lived || [];
             const isLived = livedEntries.length > 0;
@@ -346,19 +357,11 @@ fetch('people.json')
             const marker = L.marker([location.lat, location.lng], { icon: icon }).addTo(map);
             
             // Store data for filtering
+            marker.location = location;
             marker.visitors = allVisitors;
             allMarkers.push(marker);
-            
-            const livedHtml = formatEntries(location.lived, 'Lived');
-            const visitsHtml = formatEntries(location.visits, 'Visits');
-            
-            marker.bindPopup(`
-                <div class="custom-popup-content">
-                    <b class="popup-title">${location.name}</b>
-                    ${livedHtml}
-                    ${visitsHtml}
-                </div>
-            `);
+
+            marker.bindPopup(() => formatPopup(location));
         });
 
         // Apply initial layering (newest on top)
