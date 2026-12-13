@@ -90,11 +90,11 @@ function applyFilters() {
     const isFiltering = selectedVisitors.size > 0;
     const selectedArray = Array.from(selectedVisitors);
 
-    // Newest on top, counting only the entries the filter shows. For equal
-    // dates, the location with more visitors goes on top.
+    // More visitors on top, to show the most color when zoomed out. For equal
+    // numbers, the newest goes on top, counting only the entries the filter shows.
     const ranked = allMarkers
         .map(marker => ({ marker, latest: getLatestTimestamp(marker.location) }))
-        .sort((a, b) => a.latest - b.latest || a.marker.visitors.length - b.marker.visitors.length);
+        .sort((a, b) => a.marker.visitors.length - b.marker.visitors.length || a.latest - b.latest);
 
     ranked.forEach(({ marker }, index) => {
         // With no filter, every marker matches
