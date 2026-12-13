@@ -121,6 +121,8 @@ L.Control.Legend = L.Control.extend({
     onAdd: function (map) {
         this._container = L.DomUtil.create('div', 'leaflet-control-legend leaflet-bar leaflet-control');
         this._container.id = 'legend';
+        // A click that reaches the map closes the open popup
+        L.DomEvent.disableClickPropagation(this._container);
         this._render();
         this._initEvents();
         return this._container;
