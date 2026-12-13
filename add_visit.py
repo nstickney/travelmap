@@ -4,6 +4,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
+from datetime import date
 
 LOCATIONS_FILE = "site/locations.json"
 PEOPLE_FILE = "site/people.json"
@@ -14,63 +15,57 @@ def load_people():
         return list(json.load(f).keys())
 
 
+MONTHS = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+]
+
+DATE_FORMATS = [
+    # 2024, 2024-06, 2024-jun, 2024-06-15, 2024-jun-15
+    r"(?P<y>\d{4})(-(?P<m>\d{1,2}|[a-z]+)(-(?P<d>\d{1,2}))?)?",
+    # June 2024, Jun 15, 2024
+    r"(?P<m>[a-z]+)\.?\s+((?P<d>\d{1,2}),?\s+)?(?P<y>\d{4})",
+]
+
+
+def parse_month(month):
+    if month.isdigit():
+        return int(month)
+    matches = [i for i, name in enumerate(MONTHS, 1) if name.startswith(month)]
+    if len(month) < 3 or not matches:
+        raise ValueError(f"unknown month '{month}'")
+    return matches[0]
+
+
 def normalize_date(date_str):
-    if not date_str or date_str.lower() == "present":
-        return date_str
-
+    """Return YYYY[-MM[-DD]], the only form map.js reads, or raise ValueError."""
     date_str = date_str.strip().lower()
-
-    # Already normalized? YYYY-MM-DD or YYYY-MM
-    if re.match(r"^\d{4}(-\d{2})?(-\d{2})?$", date_str):
+    if date_str == "present":
         return date_str
 
-    month_map = {
-        "jan": "01",
-        "feb": "02",
-        "mar": "03",
-        "apr": "04",
-        "may": "05",
-        "jun": "06",
-        "jul": "07",
-        "aug": "08",
-        "sep": "09",
-        "oct": "10",
-        "nov": "11",
-        "dec": "12",
-        "january": "01",
-        "february": "02",
-        "march": "03",
-        "april": "04",
-        "june": "06",
-        "july": "07",
-        "august": "08",
-        "september": "09",
-        "october": "10",
-        "november": "11",
-        "december": "12",
-    }
+    for date_format in DATE_FORMATS:
+        match = re.fullmatch(date_format, date_str)
+        if match:
+            break
+    else:
+        raise ValueError(f"unrecognized date '{date_str}'")
 
-    # Handle formats like "Feb 2, 2016" or "Feb 05, 2018"
-    match = re.search(r"([a-z]+)\s+(\d{1,2}),?\s+(\d{4})", date_str)
-    if match:
-        m, d, y = match.groups()
-        month = month_map.get(m, "01")
-        day = d.zfill(2)
-        return f"{y}-{month}-{day}"
-
-    # Handle formats like "June 2004" or "Aug 2013"
-    match = re.search(r"([a-z]+)\s+(\d{4})", date_str)
-    if match:
-        m, y = match.groups()
-        month = month_map.get(m, "01")
-        return f"{y}-{month}"
-
-    # Handle formats like "2004"
-    match = re.search(r"^(\d{4})$", date_str)
-    if match:
-        return match.group(1)
-
-    return date_str
+    year, month, day = match["y"], match["m"], match["d"]
+    if not month:
+        return year
+    # date() rejects impossible months and days
+    parsed = date(int(year), parse_month(month), int(day or 1))
+    return parsed.isoformat() if day else parsed.isoformat()[:7]
 
 
 def load_data():
@@ -90,6 +85,17 @@ def get_input(prompt, default=None):
         val = input(f"{prompt} [{default}]: ").strip()
         return val if val else default
     return input(f"{prompt}: ").strip()
+
+
+def get_date(prompt, optional=False):
+    while True:
+        value = get_input(prompt)
+        if optional and not value:
+            return None
+        try:
+            return normalize_date(value)
+        except ValueError as e:
+            print(f"Invalid date: {e}. Try '2024', '2024-06' or 'Jun 15, 2024'.")
 
 
 def search_location(query):
@@ -227,15 +233,15 @@ def add_visit():
 
     entry = {"visitors": visitors}
     if is_range:
-        start = get_input("Start Date (e.g., '2024-08' or 'Aug 1, 2024')")
-        entry["start"] = normalize_date(start)
+        entry["start"] = get_date("Start Date (e.g., '2024-08' or 'Aug 1, 2024')")
 
-        end = get_input("End Date (leave blank for 'Present')")
+        end = get_date("End Date (leave blank for 'Present')", optional=True)
         if end:
-            entry["end"] = normalize_date(end)
+            entry["end"] = end
     else:
-        date = get_input("Date (e.g., '2024', '2024-06', '2024-06-15', 'June 2024', 'Jun 15, 2024')")
-        entry["date"] = normalize_date(date)
+        entry["date"] = get_date(
+            "Date (e.g., '2024', '2024-06', '2024-06-15', 'June 2024', 'Jun 15, 2024')"
+        )
 
     if entry_type == "2":
         if "lived" not in location:

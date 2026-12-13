@@ -10,7 +10,7 @@ An interactive world map for tracking family travels and residency history.
 - [Background](#background)
 - [Install](#install)
 - [Usage](#usage)
-- [Maintainers](#maintainers)
+- [Contributing](#contributing)
 - [License](#license)
 
 ## Background
@@ -21,7 +21,7 @@ Key features include:
 
 - **Dynamic Pie Markers**: "Conic-gradient" CSS markers showing which people visited a location.
 - **Residency Support**: "Lived" locations are distinguished with a black border.
-- **Flexible Travel History**: Supports single dates, date ranges, and fuzzy dates (e.g., "Summer 2023").
+- **Flexible Travel History**: Supports single dates and date ranges, each as exact as you remember: a year, a month, or a day.
 - **System-Aware Theme**: UI elements (legend, popups, controls) automatically adapt to light/dark mode system preferences.
 - **Interactive Management**: A Python-based CLI for searching and adding new locations via geocoding.
 
@@ -59,7 +59,7 @@ The script will guide you through:
 1. Searching for a location (automatically fetches coordinates).
 2. Selecting people.
 3. Choosing between "Visited" or "Lived".
-4. Entering dates or date ranges.
+4. Entering dates or date ranges, such as `2024`, `June 2024`, `2024-06-15` or `Jun 15, 2024`. They are saved as `YYYY[-MM[-DD]]`, and the script asks again if it can't read one.
 5. Confirming the entry via a sanity check.
 
 ## Contributing
